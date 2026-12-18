@@ -23,18 +23,18 @@ const language=select('.language');
 let target=language.getAttribute('href');
 let sections=Array.from(document.querySelectorAll('.block'));
 let navItems=Array.from(links.children);
-let previousSection;
+let previousSection,languagePath;
 function updateLocation(){
   header.classList.toggle('scrolled',scrollY>20);
   if(!hero)return;
   const section=sections.filter(s=>s.getBoundingClientRect().top<=innerHeight*.42).pop();
   const atEnd=scrollY+innerHeight>=document.documentElement.scrollHeight-4;
   const id=atEnd?'kontakt':section?.id;
-  const next=target+(id?'#'+id:'');
+  const next=languagePath?languagePath(id):target+(id?'#'+id:'');
   if(previousSection===next)return;
   previousSection=next;
   language.href=next;
-  for(const a of navItems)a.classList.toggle('active',a.hash==='#'+id);
+  for(const a of navItems)a.classList.toggle('active',a.dataset.anchor?a.dataset.anchor===id:a.hash==='#'+id);
 }
 addEventListener('scroll',updateLocation,{passive:true});
 addEventListener('resize',updateLocation);

@@ -30,7 +30,7 @@ const preferences=(()=>{
       a.href=to.href;
     });
   }
-  if(!missing&&document.querySelector('.hero')&&(!path||path==='index.html')&&get('lang')==='pl'&&here==='en'&&!location.search&&!location.hash.startsWith('#@')){
+  if(offline&&!missing&&document.querySelector('.hero')&&(!path||path==='index.html')&&get('lang')==='pl'&&here==='en'&&!location.search&&!location.hash.startsWith('#@')){
     const other=document.querySelector('.language')?.getAttribute?.('href');
     location.replace((other||'index-pl.html')+location.hash);
   }
