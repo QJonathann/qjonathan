@@ -23,13 +23,38 @@ const language=select('.language');
 let target=language.getAttribute('href');
 let sections=Array.from(document.querySelectorAll('.block'));
 let navItems=Array.from(links.children);
-let previousSection,languagePath;
+let previousSection,languagePath,requestedSection;
+// The language switch follows the selected link even during smooth scrolling.
+let pendingSection,scrollTimer;
+function clearMenuTarget(){
+  pendingSection=undefined;
+  clearTimeout(scrollTimer);
+}
+function releaseMenu(){
+  if(!pendingSection)return;
+  clearMenuTarget();
+  updateLocation();
+}
+function resetTimer(){
+  if(!pendingSection)return;
+  clearTimeout(scrollTimer);
+  scrollTimer=setTimeout(releaseMenu,180);
+}
+function followMenu(id){
+  pendingSection=id;
+  resetTimer();
+}
+addEventListener('scroll',resetTimer,{passive:true});
+addEventListener('wheel',releaseMenu,{passive:true});
+addEventListener('touchmove',releaseMenu,{passive:true});
 function updateLocation(){
   header.classList.toggle('scrolled',scrollY>20);
   if(!hero)return;
   const section=sections.filter(s=>s.getBoundingClientRect().top<=innerHeight*.42).pop();
   const atEnd=scrollY+innerHeight>=document.documentElement.scrollHeight-4;
-  const id=atEnd?'kontakt':section?.id;
+  // On tall screens the last two sections can share the same scroll offset.
+  const requested=atEnd&&requestedSection?.();
+  const id=pendingSection||(atEnd?(requested==='wiecej'?'wiecej':'kontakt'):section?.id);
   const next=languagePath?languagePath(id):target+(id?'#'+id:'');
   if(previousSection===next)return;
   previousSection=next;

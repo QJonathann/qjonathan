@@ -7,7 +7,28 @@
   const pageKey=file=>file.split(/[.-]/)[0];
   // The hosting root follows the script, including on nested project pages.
   const base=new URL('.',document.currentScript.src);
-  const slugs={'o-mnie':'o-mnie',projekty:'projekty',droga:'doswiadczenie',wiecej:'pozostale',kontakt:'kontakt'};
+  const slugs={
+  "o-mnie": [
+    "about",
+    "pl/o-mnie"
+  ],
+  "projekty": [
+    "projects",
+    "pl/projekty"
+  ],
+  "droga": [
+    "experience",
+    "pl/doswiadczenie"
+  ],
+  "wiecej": [
+    "more",
+    "pl/pozostale"
+  ],
+  "kontakt": [
+    "contact",
+    "pl/kontakt"
+  ]
+};
   const paths=Object.keys(pagePaths).length?pagePaths:Object.fromEntries(Object.entries({
     'index.html':'','index-pl.html':'pl/',
     'ekg.html':'projects/ecg-analysis/','usv.html':'projects/ultrasonic-vocalisations/',
@@ -17,18 +38,22 @@
   const byPath=new Map();
   const bySlug=new Map();
   for(const [file,path] of Object.entries(paths)){
+    if(path!==base.pathname)byPath.set(path.slice(0,-1),file);
     byPath.set(path,file);
     byPath.set(path+'index.html',file);
     byPath.set(base.pathname+file,file);
   }
-  for(const [id,slug] of Object.entries(slugs)){
-    for(const suffix of ['','/','/index.html'])bySlug.set(base.pathname+slug+suffix,'#'+id);
+  // Every section has a language-specific URL. Recognise bookmarks from v1.6.1.
+  for(const [id,[en,pl]] of Object.entries(slugs)){
+    for(const [slug,file] of [[en,home('en')],[pl,home('pl')],[pl.slice(3),home('pl')]]){
+      for(const suffix of ['','/','/index.html'])bySlug.set(base.pathname+slug+suffix,{file,hash:'#'+id});
+    }
   }
-  function parse(url,lang=root.lang){
+  function parse(url){
     const path=url.pathname;
     if(local)return {file:path.split('/').pop(),hash:url.hash};
     const section=bySlug.get(path);
-    if(section)return {file:home(lang),hash:url.hash||section};
+    if(section)return {file:section.file,hash:url.hash||section.hash};
     return {file:byPath.get(path),hash:url.hash};
   }
   const initial=local?parse(location).file:bySlug.has(location.pathname)?home(root.lang):byPath.get(location.pathname);
@@ -41,14 +66,13 @@
   function address(file,hash=''){
     if(local)return file!==initial?'#@'+file+(hash?':'+hash.slice(1):''):file+hash;
     const id=hash.slice(1);
-    if(pageKey(file)==='index'&&Object.hasOwn(slugs,id))return base.pathname+slugs[id];
+    if(pageKey(file)==='index'&&Object.hasOwn(slugs,id))return base.pathname+slugs[id][file===home('pl')?1:0];
     return paths[file]+(id==='start'||id==='main'?'':hash);
   }
-  function route(state){
+  function route(){
     const match=local&&location.hash.match(/^#@([a-z-]+\.html)(?::([a-z-]+))?$/);
     if(match)return {file:match[1],hash:match[2]?'#'+match[2]:''};
-    const lang=state?.file?(state.file.endsWith('-pl.html')?'pl':'en'):preferences.get('lang')||root.lang;
-    return parse(location,lang);
+    return parse(location);
   }
   // Turn old anchors into real paths for clicks, keyboard, copy and new tabs.
   function rewriteLinks(){
@@ -72,6 +96,7 @@
     previousSection=undefined;
   }
   if(!local)languagePath=id=>address(home(root.lang==='en'?'pl':'en'),id?'#'+id:'');
+  if(!local)requestedSection=()=>bySlug.get(location.pathname)?.hash.slice(1);
   function remember(){
     const anchor=sections.filter(s=>s.getBoundingClientRect().top<=innerHeight*.42).pop();
     const state={file:current,y:scrollY,open:expanded(),section:anchor?.id,top:anchor?.getBoundingClientRect().top};
@@ -161,7 +186,9 @@
     const old=remember();
     const returning=backward&&hash==='#projekty';
     const previous=returning&&homeState?.section==='projekty'?homeState:null;
-    const saved=fromHistory||(mode==='initial'?null:languageOnly?old:previous);
+    const changingDuringScroll=languageOnly&&pendingSection&&mode==='push';
+    clearMenuTarget();
+    const saved=changingDuringScroll?{open:old.open,section:hash.slice(1),top:header.offsetHeight}:fromHistory||(mode==='initial'?null:languageOnly?old:previous);
     const expand=backward&&(returning||fromHistory?.section==='projekty')?project:null;
     const swapPlot=!!expand||oldKey==='index'&&!languageOnly;
     const animate=motion()&&mode!=='initial';
@@ -174,7 +201,10 @@
     }
     if(languageOnly||!local)preferences.set('lang',file.includes('-pl.')?'pl':'en');
     const id=++serial;
-    activeTransition?.skipTransition();
+    if(activeTransition){
+      activeTransition.skipTransition();
+      root.classList.remove('opening','closing');
+    }
     activeTransition=null;
     root.classList.add('swapping');
     const before=swapPlot?pair(project):[];
@@ -227,6 +257,22 @@
   });
   document.addEventListener('click',event=>{
     event.target.closest('summary')?.parentElement.classList.remove('restored');
+    // During a view transition the browser may send clicks on the stationary
+    // header to its snapshot. The live controls stay in the same position.
+    if(activeTransition&&event.isTrusted&&event.button===0&&!event.target.closest('a,button')&&
+       !event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){
+      const control=all('a,button',header).find(el=>{
+        const r=el.getBoundingClientRect();
+        return r.width&&r.height&&event.clientX>=r.left&&event.clientX<=r.right&&
+          event.clientY>=r.top&&event.clientY<=r.bottom&&getComputedStyle(el).visibility==='visible';
+      });
+      if(control){
+        event.preventDefault();
+        activeTransition.skipTransition();
+        control.click();
+        return;
+      }
+    }
     const link=event.target.closest('a[href]');
     if(!link||event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||link.hasAttribute('download')||link.target)return;
     const href=link.getAttribute('href');
@@ -247,8 +293,7 @@
     }
     const url=new URL(link.href,location.href);
     if(url.origin!==location.origin||url.protocol!==location.protocol)return;
-    const other=root.lang==='en'?'pl':'en';
-    const {file,hash}=parse(url,link===language?other:root.lang);
+    const {file,hash}=parse(url);
     if(!known(file))return;
     if(!local&&current===file&&pageKey(current)==='index'){
       const id=hash.slice(1)||'start';
@@ -260,6 +305,8 @@
         setHistory(remember(),location.href,true);
         if(!setHistory({file},next)){location.assign(next);return}
       }
+      followMenu(id);
+      updateLocation();
       section.tabIndex=-1;
       section.focus({preventScroll:true});
       section.scrollIntoView({behavior:motion()?'smooth':'instant',block:'start'});
@@ -269,25 +316,25 @@
     move(file,hash);
   },true);
   addEventListener('popstate',event=>{
-    const {file,hash}=route(event.state);
+    clearMenuTarget();
+    const {file,hash}=route();
     if(!known(file))return;
     if(!local)preferences.set('lang',file.endsWith('-pl.html')?'pl':'en');
     if(file===current){
       if(!event.state&&hash&&!local)return;
       if(event.state?.open)all('main details').forEach((d,i)=>d.open=!!event.state.open[i]);
       restoreScroll(hash,event.state?.open?event.state:null);
+      updateLocation();
       return;
     }
     move(file,hash,event.state?.open?event.state:null,'pop');
   });
   if('scrollRestoration' in history)history.scrollRestoration='manual';
-  const first=route(history.state);
-  if(!local&&first.file==='index.html'&&!bySlug.has(location.pathname)&&preferences.get('lang')==='pl'){
-    first.file='index-pl.html';
-  }
+  const first=route();
   if(!local&&known(first.file)){
     preferences.set('lang',first.file.endsWith('-pl.html')?'pl':'en');
-    const clean=address(first.file,first.hash)+location.search;
+    const cleanURL=new URL(address(first.file,first.hash),location.origin);
+    const clean=cleanURL.pathname+location.search+cleanURL.hash;
     if(clean!==location.pathname+location.search+location.hash)setHistory({file:first.file},clean,true);
     if(first.file===current){
       rewriteLinks();
